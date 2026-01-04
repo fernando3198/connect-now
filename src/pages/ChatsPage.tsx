@@ -1,12 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { ArrowLeft, Send, Clock, MoreVertical, Flag, UserX, AlertTriangle } from 'lucide-react';
 import { useChat } from '@/contexts/ChatContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Chat } from '@/types';
 import { BottomNav } from '@/components/BottomNav';
 import { ChatBubble } from '@/components/ChatBubble';
 import { QuickReplyButton } from '@/components/QuickReplyButton';
+import { ReportDialog } from '@/components/ReportDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -22,6 +24,16 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from 'sonner';
 
 const QUICK_REPLIES = ['Today?', 'Now?', 'Where?', 'Later?'];
@@ -31,25 +43,41 @@ export default function ChatsPage() {
   const [message, setMessage] = useState('');
   const [showEndDialog, setShowEndDialog] = useState(false);
   const [showReportDialog, setShowReportDialog] = useState(false);
-  const [reportReason, setReportReason] = useState('');
+  const [showBlockDialog, setShowBlockDialog] = useState(false);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const { chats, chatRequests, sendMessage, endChat, acceptChatRequest, declineChatRequest } = useChat();
+  const { chats, chatRequests, sendMessage, endChat, acceptChatRequest, declineChatRequest, checkExpiredChats } = useChat();
+  const { blockUser } = useAuth();
   const navigate = useNavigate();
+
+  // Check for expired chats on mount
+  useEffect(() => {
+    checkExpiredChats();
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [selectedChat?.messages]);
 
+  // Update selected chat when chats array changes (e.g., after expiration)
+  useEffect(() => {
+    if (selectedChat) {
+      const updatedChat = chats.find(c => c.id === selectedChat.id);
+      if (updatedChat) {
+        setSelectedChat(updatedChat);
+      }
+    }
+  }, [chats, selectedChat?.id]);
+
   const handleSend = () => {
-    if (message.trim() && selectedChat) {
+    if (message.trim() && selectedChat && !selectedChat.isExpired) {
       sendMessage(selectedChat.id, message.trim());
       setMessage('');
     }
   };
 
   const handleQuickReply = (text: string) => {
-    if (selectedChat) {
+    if (selectedChat && !selectedChat.isExpired) {
       sendMessage(selectedChat.id, text, true);
     }
   };
@@ -63,33 +91,36 @@ export default function ChatsPage() {
     }
   };
 
-  const handleReport = () => {
-    if (reportReason) {
-      toast.success('Report submitted');
-      setShowReportDialog(false);
-      setReportReason('');
-    }
-  };
-
   const handleBlock = () => {
-    toast.success('User blocked');
     if (selectedChat) {
+      const otherUserId = selectedChat.participants.find(id => id !== '1');
+      if (otherUserId) {
+        blockUser(otherUserId);
+      }
       endChat(selectedChat.id);
       setSelectedChat(null);
+      setShowBlockDialog(false);
+      toast.success('User blocked');
     }
   };
 
   const getTimeRemaining = (chat: Chat) => {
+    if (chat.isExpired) return 'Expired';
     const now = new Date();
     const expires = new Date(chat.expiresAt);
     const diff = expires.getTime() - now.getTime();
+    if (diff <= 0) return 'Expired';
     const hours = Math.floor(diff / (1000 * 60 * 60));
     const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
     return `${hours}h ${minutes}m`;
   };
 
   const pendingRequests = chatRequests.filter(r => r.status === 'pending');
-  const activeChats = chats.filter(c => new Date(c.expiresAt) > new Date());
+  const activeChats = chats.filter(c => new Date(c.expiresAt) > new Date() || c.isExpired);
+
+  const getOtherUserId = () => {
+    return selectedChat?.participants.find(id => id !== '1') || '';
+  };
 
   if (selectedChat) {
     return (
@@ -104,7 +135,12 @@ export default function ChatsPage() {
               <p className="font-semibold">Chat</p>
               <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Clock className="w-3 h-3" />
-                <span>Expires in {getTimeRemaining(selectedChat)}</span>
+                <span>
+                  {selectedChat.isExpired 
+                    ? 'Expired' 
+                    : `Expires in ${getTimeRemaining(selectedChat)}`
+                  }
+                </span>
               </div>
             </div>
           </div>
@@ -124,7 +160,7 @@ export default function ChatsPage() {
                 Report user
               </DropdownMenuItem>
               <DropdownMenuItem 
-                onClick={handleBlock}
+                onClick={() => setShowBlockDialog(true)}
                 className="text-destructive"
               >
                 <UserX className="w-4 h-4 mr-2" />
@@ -170,7 +206,7 @@ export default function ChatsPage() {
         </div>
 
         {/* Quick Replies */}
-        {selectedChat.messages.length > 0 && (
+        {selectedChat.messages.length > 0 && !selectedChat.isExpired && (
           <div className="px-4 pb-2 flex gap-2 overflow-x-auto hide-scrollbar">
             {QUICK_REPLIES.map(text => (
               <QuickReplyButton 
@@ -184,22 +220,28 @@ export default function ChatsPage() {
 
         {/* Input */}
         <div className="glass p-4 safe-bottom">
-          <div className="flex gap-3">
-            <Input
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-              placeholder="Type a message..."
-              className="flex-1 h-12 bg-secondary border-0"
-            />
-            <Button
-              onClick={handleSend}
-              disabled={!message.trim()}
-              className="h-12 w-12 gradient-coral border-0 p-0"
-            >
-              <Send className="w-5 h-5" />
-            </Button>
-          </div>
+          {selectedChat.isExpired ? (
+            <p className="text-center text-muted-foreground text-sm">
+              This chat has expired. You cannot send more messages.
+            </p>
+          ) : (
+            <div className="flex gap-3">
+              <Input
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+                placeholder="Type a message..."
+                className="flex-1 h-12 bg-secondary border-0"
+              />
+              <Button
+                onClick={handleSend}
+                disabled={!message.trim()}
+                className="h-12 w-12 gradient-coral border-0 p-0"
+              >
+                <Send className="w-5 h-5" />
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* End Chat Dialog */}
@@ -230,38 +272,29 @@ export default function ChatsPage() {
         </Dialog>
 
         {/* Report Dialog */}
-        <Dialog open={showReportDialog} onOpenChange={setShowReportDialog}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Report user</DialogTitle>
-              <DialogDescription>
-                Please select a reason for reporting this user.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-2 mt-4">
-              {['Inappropriate content', 'Harassment', 'Spam', 'Fake profile', 'Other'].map(reason => (
-                <button
-                  key={reason}
-                  onClick={() => setReportReason(reason)}
-                  className={`w-full p-3 rounded-lg text-left transition-colors ${
-                    reportReason === reason
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-secondary hover:bg-secondary/80'
-                  }`}
-                >
-                  {reason}
-                </button>
-              ))}
-            </div>
-            <Button
-              onClick={handleReport}
-              disabled={!reportReason}
-              className="w-full mt-4 gradient-coral border-0"
-            >
-              Submit report
-            </Button>
-          </DialogContent>
-        </Dialog>
+        <ReportDialog
+          open={showReportDialog}
+          onOpenChange={setShowReportDialog}
+          userId={getOtherUserId()}
+        />
+
+        {/* Block Confirmation Dialog */}
+        <AlertDialog open={showBlockDialog} onOpenChange={setShowBlockDialog}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Block this user?</AlertDialogTitle>
+              <AlertDialogDescription>
+                They won't be able to see your profile or contact you. This will also end the current chat.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={handleBlock} className="bg-destructive hover:bg-destructive/90">
+                Block
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     );
   }
@@ -331,13 +364,15 @@ export default function ChatsPage() {
                       <div>
                         <p className="font-medium">Chat</p>
                         <p className="text-sm text-muted-foreground">
-                          {chat.messages.length > 0
-                            ? chat.messages[chat.messages.length - 1].content
-                            : 'No messages yet'}
+                          {chat.isExpired 
+                            ? 'Expired due to inactivity'
+                            : chat.messages.length > 0
+                              ? chat.messages[chat.messages.length - 1].content
+                              : 'No messages yet'}
                         </p>
                       </div>
                     </div>
-                    <div className="text-xs text-muted-foreground flex items-center gap-1">
+                    <div className={`text-xs flex items-center gap-1 ${chat.isExpired ? 'text-destructive' : 'text-muted-foreground'}`}>
                       <Clock className="w-3 h-3" />
                       {getTimeRemaining(chat)}
                     </div>

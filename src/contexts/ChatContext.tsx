@@ -1,5 +1,7 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { Chat, ChatRequest, Message } from '@/types';
+
+const INACTIVITY_TIMEOUT_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 interface ChatContextType {
   chats: Chat[];
@@ -13,6 +15,7 @@ interface ChatContextType {
   setActiveChat: (chat: Chat | null) => void;
   getRequestsForUser: (userId: string) => ChatRequest[];
   getChatWithUser: (userId: string) => Chat | undefined;
+  checkExpiredChats: () => void;
 }
 
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
@@ -21,6 +24,46 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [chats, setChats] = useState<Chat[]>([]);
   const [chatRequests, setChatRequests] = useState<ChatRequest[]>([]);
   const [activeChat, setActiveChat] = useState<Chat | null>(null);
+
+  // Check for expired chats on mount and periodically
+  useEffect(() => {
+    checkExpiredChats();
+    const interval = setInterval(checkExpiredChats, 60000); // Check every minute
+    return () => clearInterval(interval);
+  }, []);
+
+  const checkExpiredChats = () => {
+    const now = new Date();
+    
+    setChats(prev => prev.map(chat => {
+      // Already expired
+      if (chat.isExpired) return chat;
+      
+      // Check if chat has been inactive for 24 hours
+      const lastActivity = new Date(chat.lastMessageAt || chat.createdAt);
+      const timeSinceLastActivity = now.getTime() - lastActivity.getTime();
+      
+      if (timeSinceLastActivity >= INACTIVITY_TIMEOUT_MS) {
+        // Add system message about expiration
+        const expirationMessage: Message = {
+          id: `sys_${Date.now()}`,
+          senderId: 'system',
+          content: 'This chat expired due to inactivity.',
+          createdAt: now,
+          isQuickReply: false,
+          isSystem: true,
+        };
+        
+        return {
+          ...chat,
+          isExpired: true,
+          messages: [...chat.messages, expirationMessage],
+        };
+      }
+      
+      return chat;
+    }));
+  };
 
   const sendChatRequest = (toUserId: string) => {
     const request: ChatRequest = {
@@ -50,6 +93,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         participants: [request.fromUserId, request.toUserId],
         createdAt: now,
         expiresAt,
+        lastMessageAt: now,
         messages: [],
       };
       setChats(prev => [...prev, newChat]);
@@ -65,25 +109,34 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   };
 
   const sendMessage = (chatId: string, content: string, isQuickReply = false) => {
+    const now = new Date();
     const message: Message = {
       id: `msg_${Date.now()}`,
       senderId: '1',
       content,
-      createdAt: new Date(),
+      createdAt: now,
       isQuickReply,
     };
 
     setChats(prev =>
       prev.map(chat =>
         chat.id === chatId
-          ? { ...chat, messages: [...chat.messages, message] }
+          ? { 
+              ...chat, 
+              messages: [...chat.messages, message],
+              lastMessageAt: now,
+            }
           : chat
       )
     );
 
     if (activeChat?.id === chatId) {
       setActiveChat(prev =>
-        prev ? { ...prev, messages: [...prev.messages, message] } : null
+        prev ? { 
+          ...prev, 
+          messages: [...prev.messages, message],
+          lastMessageAt: now,
+        } : null
       );
     }
   };
@@ -105,7 +158,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     return chats.find(
       chat =>
         chat.participants.includes(userId) &&
-        new Date(chat.expiresAt) > new Date()
+        new Date(chat.expiresAt) > new Date() &&
+        !chat.isExpired
     );
   };
 
@@ -123,6 +177,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setActiveChat,
         getRequestsForUser,
         getChatWithUser,
+        checkExpiredChats,
       }}
     >
       {children}

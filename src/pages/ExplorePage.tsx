@@ -1,16 +1,28 @@
 import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, MapPin, MessageCircle, Bell, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, MapPin, MessageCircle, Bell, Flag, UserX, Zap } from 'lucide-react';
 import { User, ActivityStatus } from '@/types';
 import { useChat } from '@/contexts/ChatContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { UserCard } from '@/components/UserCard';
 import { BottomNav } from '@/components/BottomNav';
+import { ReportDialog } from '@/components/ReportDialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
 } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from 'sonner';
 
 // Mock users data
@@ -24,12 +36,14 @@ const MOCK_USERS: User[] = [
     ],
     gender: 'female',
     interestedIn: 'men',
-    distance: 2,
+    distance: 0.97,
     activityStatus: 'now',
     lastActive: new Date(),
     isVerified: true,
     isPremium: false,
     blockedUsers: [],
+    dailyChatRequests: 0,
+    lastChatRequestReset: new Date(),
   },
   {
     id: '3',
@@ -40,12 +54,14 @@ const MOCK_USERS: User[] = [
     ],
     gender: 'male',
     interestedIn: 'women',
-    distance: 5,
+    distance: 1.93,
     activityStatus: 'now',
     lastActive: new Date(),
     isVerified: true,
     isPremium: true,
     blockedUsers: [],
+    dailyChatRequests: 0,
+    lastChatRequestReset: new Date(),
   },
   {
     id: '4',
@@ -56,12 +72,14 @@ const MOCK_USERS: User[] = [
     ],
     gender: 'female',
     interestedIn: 'both',
-    distance: 3,
+    distance: 0.48,
     activityStatus: 'today',
     lastActive: new Date(Date.now() - 3 * 60 * 60 * 1000),
     isVerified: true,
     isPremium: false,
     blockedUsers: [],
+    dailyChatRequests: 0,
+    lastChatRequestReset: new Date(),
   },
   {
     id: '5',
@@ -71,12 +89,14 @@ const MOCK_USERS: User[] = [
     ],
     gender: 'male',
     interestedIn: 'men',
-    distance: 8,
+    distance: 3.22,
     activityStatus: 'today',
     lastActive: new Date(Date.now() - 12 * 60 * 60 * 1000),
     isVerified: true,
     isPremium: false,
     blockedUsers: [],
+    dailyChatRequests: 0,
+    lastChatRequestReset: new Date(),
   },
   {
     id: '6',
@@ -88,12 +108,14 @@ const MOCK_USERS: User[] = [
     ],
     gender: 'female',
     interestedIn: 'men',
-    distance: 1,
+    distance: 0.16,
     activityStatus: 'now',
     lastActive: new Date(),
     isVerified: true,
     isPremium: true,
     blockedUsers: [],
+    dailyChatRequests: 0,
+    lastChatRequestReset: new Date(),
   },
 ];
 
@@ -103,26 +125,47 @@ const statusLabels: Record<ActivityStatus, string> = {
   offline: 'Offline',
 };
 
+// Convert km to miles
+const formatDistance = (km: number): string => {
+  const miles = km * 0.621371;
+  if (miles < 0.1) return '< 0.1 mi away';
+  return `${miles.toFixed(1)} mi away`;
+};
+
 export default function ExplorePage() {
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [photoIndex, setPhotoIndex] = useState(0);
+  const [showReportDialog, setShowReportDialog] = useState(false);
+  const [showBlockDialog, setShowBlockDialog] = useState(false);
+  const [showBoostDialog, setShowBoostDialog] = useState(false);
+  
   const { sendChatRequest, getChatWithUser } = useChat();
+  const { user, blockUser, canSendChatRequest, incrementChatRequests, getRemainingChatRequests, activateBoost, isUserBoosted } = useAuth();
   const navigate = useNavigate();
 
   const groupedUsers = useMemo(() => {
     const now: User[] = [];
     const today: User[] = [];
     
-    MOCK_USERS.forEach(user => {
-      if (user.activityStatus === 'now') now.push(user);
-      else if (user.activityStatus === 'today') today.push(user);
+    // Filter out blocked users and sort boosted users first
+    const filteredUsers = MOCK_USERS.filter(u => 
+      !user?.blockedUsers.includes(u.id)
+    ).sort((a, b) => {
+      if (a.isBoosted && !b.isBoosted) return -1;
+      if (!a.isBoosted && b.isBoosted) return 1;
+      return a.distance - b.distance;
+    });
+    
+    filteredUsers.forEach(u => {
+      if (u.activityStatus === 'now') now.push(u);
+      else if (u.activityStatus === 'today') today.push(u);
     });
     
     return { now, today };
-  }, []);
+  }, [user?.blockedUsers]);
 
-  const handleUserClick = (user: User) => {
-    setSelectedUser(user);
+  const handleUserClick = (clickedUser: User) => {
+    setSelectedUser(clickedUser);
     setPhotoIndex(0);
   };
 
@@ -132,7 +175,12 @@ export default function ExplorePage() {
       if (existingChat) {
         navigate('/chats');
       } else {
+        if (!canSendChatRequest()) {
+          toast.error('You\'ve reached your daily limit. Upgrade to Premium for unlimited requests!');
+          return;
+        }
         sendChatRequest(selectedUser.id);
+        incrementChatRequests();
         toast.success('Chat request sent!');
       }
       setSelectedUser(null);
@@ -142,6 +190,23 @@ export default function ExplorePage() {
   const handleNotify = () => {
     toast.success('You\'ll be notified when they\'re online');
     setSelectedUser(null);
+  };
+
+  const handleBlock = () => {
+    if (selectedUser) {
+      blockUser(selectedUser.id);
+      toast.success('User blocked');
+      setSelectedUser(null);
+      setShowBlockDialog(false);
+    }
+  };
+
+  const handleBoost = () => {
+    // Placeholder for payment
+    toast.info('Payment integration coming soon! Boost costs $3.99 for 30 minutes.');
+    activateBoost();
+    toast.success('Boost activated! You\'ll appear at the top for 30 minutes.');
+    setShowBoostDialog(false);
   };
 
   const nextPhoto = () => {
@@ -156,13 +221,35 @@ export default function ExplorePage() {
     }
   };
 
+  const remainingRequests = getRemainingChatRequests();
+
   return (
     <div className="min-h-screen bg-background pb-24">
       {/* Header */}
       <header className="sticky top-0 z-40 glass px-6 py-4">
-        <h1 className="text-2xl font-bold">
-          NOW <span className="text-primary">X</span>
-        </h1>
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-bold">
+            NOW <span className="text-primary">X</span>
+          </h1>
+          <div className="flex items-center gap-3">
+            {/* Boost button */}
+            <Button
+              onClick={() => setShowBoostDialog(true)}
+              variant="outline"
+              size="sm"
+              className={`border-primary/30 text-primary hover:bg-primary/10 ${isUserBoosted() ? 'bg-primary/20' : ''}`}
+            >
+              <Zap className="w-4 h-4 mr-1" />
+              {isUserBoosted() ? 'Boosted' : 'Boost'}
+            </Button>
+            {/* Chat requests remaining for free users */}
+            {!user?.isPremium && (
+              <span className="text-xs text-muted-foreground">
+                {remainingRequests} requests left
+              </span>
+            )}
+          </div>
+        </div>
       </header>
 
       <div className="px-4 py-6 space-y-8">
@@ -175,14 +262,14 @@ export default function ExplorePage() {
               <span className="text-muted-foreground text-sm">({groupedUsers.now.length})</span>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              {groupedUsers.now.map((user, index) => (
+              {groupedUsers.now.map((u, index) => (
                 <motion.div
-                  key={user.id}
+                  key={u.id}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.1 }}
                 >
-                  <UserCard user={user} onClick={() => handleUserClick(user)} />
+                  <UserCard user={u} onClick={() => handleUserClick(u)} />
                 </motion.div>
               ))}
             </div>
@@ -198,14 +285,14 @@ export default function ExplorePage() {
               <span className="text-muted-foreground text-sm">({groupedUsers.today.length})</span>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              {groupedUsers.today.map((user, index) => (
+              {groupedUsers.today.map((u, index) => (
                 <motion.div
-                  key={user.id}
+                  key={u.id}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.1 }}
                 >
-                  <UserCard user={user} onClick={() => handleUserClick(user)} />
+                  <UserCard user={u} onClick={() => handleUserClick(u)} />
                 </motion.div>
               ))}
             </div>
@@ -284,12 +371,12 @@ export default function ExplorePage() {
                   <span className="text-muted-foreground">•</span>
                   <MapPin className="w-3.5 h-3.5 text-muted-foreground" />
                   <span className="text-sm text-muted-foreground">
-                    {selectedUser.distance} km away
+                    {formatDistance(selectedUser.distance)}
                   </span>
                 </div>
 
                 {/* Action buttons */}
-                <div className="flex gap-3">
+                <div className="flex gap-3 mb-3">
                   <Button
                     onClick={handleChatRequest}
                     className="flex-1 h-12 gradient-coral border-0 text-primary-foreground font-semibold"
@@ -308,9 +395,83 @@ export default function ExplorePage() {
                     </Button>
                   )}
                 </div>
+
+                {/* Safety buttons */}
+                <div className="flex gap-2">
+                  <Button
+                    onClick={() => setShowReportDialog(true)}
+                    variant="ghost"
+                    size="sm"
+                    className="flex-1 text-destructive hover:text-destructive hover:bg-destructive/10"
+                  >
+                    <Flag className="w-4 h-4 mr-1" />
+                    Report
+                  </Button>
+                  <Button
+                    onClick={() => setShowBlockDialog(true)}
+                    variant="ghost"
+                    size="sm"
+                    className="flex-1 text-destructive hover:text-destructive hover:bg-destructive/10"
+                  >
+                    <UserX className="w-4 h-4 mr-1" />
+                    Block
+                  </Button>
+                </div>
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Report Dialog */}
+      {selectedUser && (
+        <ReportDialog
+          open={showReportDialog}
+          onOpenChange={setShowReportDialog}
+          userId={selectedUser.id}
+          onReported={() => setSelectedUser(null)}
+        />
+      )}
+
+      {/* Block Confirmation Dialog */}
+      <AlertDialog open={showBlockDialog} onOpenChange={setShowBlockDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Block this user?</AlertDialogTitle>
+            <AlertDialogDescription>
+              They won't be able to see your profile or contact you. You can unblock them later in Settings.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleBlock} className="bg-destructive hover:bg-destructive/90">
+              Block
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Boost Dialog */}
+      <Dialog open={showBoostDialog} onOpenChange={setShowBoostDialog}>
+        <DialogContent className="max-w-sm">
+          <div className="text-center py-4">
+            <div className="w-16 h-16 rounded-full gradient-coral flex items-center justify-center mx-auto mb-4">
+              <Zap className="w-8 h-8 text-primary-foreground" />
+            </div>
+            <h2 className="text-xl font-bold mb-2">Boost Your Profile</h2>
+            <p className="text-muted-foreground mb-6">
+              Appear at the top of Explore for nearby users for 30 minutes.
+            </p>
+            <div className="text-3xl font-bold mb-6">
+              $3.99
+            </div>
+            <Button
+              onClick={handleBoost}
+              className="w-full h-12 gradient-coral border-0 text-primary-foreground font-semibold"
+            >
+              Boost Now
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
 
