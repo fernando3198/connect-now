@@ -12,7 +12,9 @@ import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
 } from '@/components/ui/dialog';
+import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -302,7 +304,10 @@ export default function ExplorePage() {
 
       {/* User Profile Modal */}
       <Dialog open={!!selectedUser} onOpenChange={() => setSelectedUser(null)}>
-        <DialogContent className="max-w-md p-0 bg-card border-0 overflow-hidden">
+        <DialogContent className="max-w-md p-0 bg-card border-0 overflow-hidden" aria-describedby={undefined}>
+          <VisuallyHidden.Root>
+            <DialogTitle>User Profile</DialogTitle>
+          </VisuallyHidden.Root>
           {selectedUser && (
             <div className="relative">
               {/* Photo carousel */}
@@ -453,7 +458,10 @@ export default function ExplorePage() {
 
       {/* Boost Dialog */}
       <Dialog open={showBoostDialog} onOpenChange={setShowBoostDialog}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-sm" aria-describedby={undefined}>
+          <VisuallyHidden.Root>
+            <DialogTitle>Boost Your Profile</DialogTitle>
+          </VisuallyHidden.Root>
           <div className="text-center py-4">
             <div className="w-16 h-16 rounded-full gradient-coral flex items-center justify-center mx-auto mb-4">
               <Zap className="w-8 h-8 text-primary-foreground" />
