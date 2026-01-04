@@ -19,6 +19,13 @@ const statusLabels: Record<ActivityStatus, string> = {
   offline: 'Offline',
 };
 
+// Convert km to miles and format
+const formatDistance = (km: number): string => {
+  const miles = km * 0.621371;
+  if (miles < 0.1) return '< 0.1 mi away';
+  return `${miles.toFixed(1)} mi away`;
+};
+
 export function UserCard({ user, onClick }: UserCardProps) {
   return (
     <motion.button
@@ -37,6 +44,13 @@ export function UserCard({ user, onClick }: UserCardProps) {
       {/* Gradient overlay */}
       <div className="absolute inset-0 bg-gradient-to-t from-background via-background/20 to-transparent" />
       
+      {/* Boosted indicator */}
+      {user.isBoosted && (
+        <div className="absolute top-3 left-3 px-2 py-1 rounded-full bg-primary/90 text-primary-foreground text-xs font-medium">
+          ⚡ Boosted
+        </div>
+      )}
+      
       {/* Status indicator */}
       <div className="absolute top-3 right-3">
         <div
@@ -53,7 +67,7 @@ export function UserCard({ user, onClick }: UserCardProps) {
       <div className="absolute bottom-0 left-0 right-0 p-3">
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <MapPin className="w-3.5 h-3.5" />
-          <span className="text-sm">{user.distance} km away</span>
+          <span className="text-sm">{formatDistance(user.distance)}</span>
         </div>
       </div>
     </motion.button>

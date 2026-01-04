@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { Check, Sparkles, MessageCircle, Bell, Eye, Crown } from 'lucide-react';
+import { Check, Sparkles, MessageCircle, Bell, Eye, Crown, Zap } from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
@@ -8,7 +8,7 @@ const features = [
   {
     icon: MessageCircle,
     title: 'Unlimited chat requests',
-    description: 'Send as many chat requests as you want',
+    description: 'Send as many chat requests as you want (free users get 3/day)',
   },
   {
     icon: Bell,
@@ -28,8 +28,12 @@ const features = [
 ];
 
 export default function PremiumPage() {
-  const handleSubscribe = () => {
-    toast.info('Payment integration coming soon!');
+  const handleSubscribe = (plan: string) => {
+    toast.info(`Payment integration coming soon! You selected the ${plan} plan.`);
+  };
+
+  const handleBoost = () => {
+    toast.info('Payment integration coming soon! Boost costs $3.99 for 30 minutes.');
   };
 
   return (
@@ -87,10 +91,13 @@ export default function PremiumPage() {
             <div className="absolute top-0 right-0 bg-primary text-primary-foreground text-xs font-bold px-3 py-1 rounded-bl-lg">
               BEST VALUE
             </div>
-            <div className="mb-4">
-              <span className="text-4xl font-bold">$9.99</span>
-              <span className="text-muted-foreground">/month</span>
+            <div className="mb-2">
+              <span className="text-4xl font-bold">$29.99</span>
+              <span className="text-muted-foreground">/3 months</span>
             </div>
+            <p className="text-sm text-muted-foreground mb-4">
+              Just $10/month — Save 17%
+            </p>
             <ul className="space-y-2 mb-6">
               {features.map(f => (
                 <li key={f.title} className="flex items-center gap-2 text-sm">
@@ -100,7 +107,7 @@ export default function PremiumPage() {
               ))}
             </ul>
             <Button
-              onClick={handleSubscribe}
+              onClick={() => handleSubscribe('3 months')}
               className="w-full h-12 gradient-coral border-0 text-primary-foreground font-semibold"
             >
               Subscribe Now
@@ -114,16 +121,49 @@ export default function PremiumPage() {
             className="rounded-2xl border border-border p-6"
           >
             <div className="mb-4">
-              <span className="text-2xl font-bold">$24.99</span>
-              <span className="text-muted-foreground">/3 months</span>
+              <span className="text-2xl font-bold">$11.99</span>
+              <span className="text-muted-foreground">/month</span>
             </div>
             <Button
-              onClick={handleSubscribe}
+              onClick={() => handleSubscribe('monthly')}
               variant="outline"
               className="w-full h-12 border-primary/30 text-primary hover:bg-primary/10"
             >
               Select Plan
             </Button>
+          </motion.div>
+        </div>
+
+        {/* Boost Section */}
+        <div className="pt-4">
+          <h2 className="text-lg font-semibold mb-4">One-Time Boosts</h2>
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.6 }}
+            className="rounded-2xl border border-border p-6"
+          >
+            <div className="flex items-center gap-4 mb-4">
+              <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
+                <Zap className="w-6 h-6 text-primary" />
+              </div>
+              <div>
+                <h3 className="font-semibold">Profile Boost</h3>
+                <p className="text-sm text-muted-foreground">
+                  Appear at the top of Explore for 30 minutes
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-2xl font-bold">$3.99</span>
+              <Button
+                onClick={handleBoost}
+                variant="outline"
+                className="border-primary/30 text-primary hover:bg-primary/10"
+              >
+                Boost Now
+              </Button>
+            </div>
           </motion.div>
         </div>
 
